@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Módulo 1.6: Infraestructura y Señalización en CU</title>
+    
+    <style>
+        :root {
+            --unam-blue: #002456;
+            --unam-gold: #E5A823;
+            --unam-dark: #000a1a;
+            --vial-red-dark: #7f1d1d;
+            --vial-red-bright: #ef4444;
+            --safe-green-dark: #064e3b;
+            --safe-green-bright: #10b981;
+            --alert-yellow: #facc15;
+            --pure-white: #ffffff;
+            --pure-black: #000000;
+        }
+        body, html {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            background-color: var(--unam-dark);
+            color: var(--pure-white); font-family: 'Open Sans', sans-serif, system-ui;
+            overflow: hidden; /* CERO SCROLL GARANTIZADO */
+        }
+        #loader {
+            position: fixed; inset: 0; background: var(--unam-dark);
+            display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 9999;
+            transition: opacity 0.5s ease-out;
+        }
+        .loader-bus { font-size: 5rem; color: var(--unam-gold); animation: bounce 1s infinite; filter: drop-shadow(0 10px 10px rgba(229,168,35,0.4)); }
+        @keyframes bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-25px); } }
+        
+        .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+
+        .moving-lines {
+            position: fixed; top:0; left:0; width: 100%; height: 100%;
+            background-image: repeating-linear-gradient(0deg, transparent, transparent 50px, rgba(229,168,35,0.03) 50px, rgba(229,168,35,0.03) 100px);
+            animation: moveRoad 3s linear infinite; z-index: 0; pointer-events: none;
+        }
+        @keyframes moveRoad { from { background-position: 0 0; } to { background-position: 0 100px; } }
+
+        /* Barra superior de progreso */
+        .progress-road { 
+            height: 12px; background: rgba(255,255,255,0.1); 
+            position: relative; width: 100%; border-radius: 20px; 
+            overflow: visible; border: 1px solid rgba(255,255,255,0.2);
+        }
+        #busTracker {
+            position: absolute; top: 50%; left: 2%; transform: translate(-50%, -50%);
+            transition: left 0.4s cubic-bezier(0.23, 1, 0.32, 1); z-index: 70;
+            filter: drop-shadow(0 0 15px var(--unam-gold)); width: 40px; display: flex; justify-content: center;
+        }
+
+        .slide-container {
+            height: 100vh; width: 100%;
+            padding-top: 110px; padding-bottom: 20px;
+            display: flex; flex-direction: column;
+            align-items: center; justify-content: center;
+            overflow: hidden; position: relative;
+        }
+
+        /* Tarjetas de Alto Contraste (Fondo Blanco = Letra Azul UNAM o Negra) */
+        .info-card-white {
+            background: var(--pure-white);
+            color: var(--unam-blue); /* LETRA AZUL UNAM OBLIGATORIA SOBRE BLANCO */
+            border-radius: 2.5rem; padding: 2rem;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.5);
+            border-bottom: 12px solid var(--unam-gold);
+            height: 100%; display: flex; flex-direction: column; justify-content: center;
+        }
+
+        /* ----- PIRÁMIDE DE MOVILIDAD INTERACTIVA MEJORADA ----- */
+        .pyramid-wrapper {
+            display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; max-width: 500px; margin: 0 auto;
+        }
+        .pyr-layer {
+            height: 75px; display: flex; align-items: center; justify-content: center;
+            color: white; font-weight: 900; font-size: 1.4rem; text-transform: uppercase;
+            cursor: pointer; transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            box-shadow: 0 10px 20px rgba(0,0,0,0.4); text-shadow: 2px 2px 4px rgba(0,0,0,0.8);
+        }
+        .pyr-layer:hover { transform: scale(1.05); filter: brightness(1.2); z-index: 10; border: 3px solid white; }
+        
+        .layer-1 { background: linear-gradient(135deg, #10b981, #059669); clip-path: polygon(0 0, 100% 0, 95% 100%, 5% 100%); width: 100%; border-radius: 15px 15px 0 0; }
+        .layer-2 { background: linear-gradient(135deg, #3b82f6, #2563eb); clip-path: polygon(0 0, 100% 0, 92% 100%, 8% 100%); width: 85%; }
+        .layer-3 { background: linear-gradient(135deg, #E5A823, #d97706); clip-path: polygon(0 0, 100% 0, 88% 100%, 12% 100%); width: 70%; color: var(--unam-blue); text-shadow: none; border: 2px solid var(--unam-blue); }
+        .layer-4 { background: linear-gradient(135deg, #f97316, #ea580c); clip-path: polygon(0 0, 100% 0, 80% 100%, 20% 100%); width: 55%; }
+        /* Nivel 5 modificado a trapecio para que el texto encaje perfecto */
+        .layer-5 { background: linear-gradient(135deg, #ef4444, #b91c1c); clip-path: polygon(0 0, 100% 0, 60% 100%, 40% 100%); width: 45%; height: 80px; flex-direction: column; gap: 2px; }
+
+        .pyr-info-panel {
+            background: var(--pure-white); color: var(--unam-blue);
+            border-radius: 2.5rem; padding: 2.5rem; border-l-[15px] border-solid border-[var(--unam-gold)];
+            box-shadow: 0 30px 60px rgba(0,0,0,0.6); min-height: 280px; display: flex; flex-direction: column; justify-content: center;
+        }
+
+        /* ----- SIMULADOR DE TOPE (AMPLIADO Y MEJORADO) ----- */
+        .road-tope {
+            position: relative; height: 180px; background: #1e293b;
+            border-radius: 2rem; border: 6px solid #475569; overflow: hidden;
+            box-shadow: inset 0 0 40px rgba(0,0,0,0.8);
+        }
+        .road-sidewalk { position: absolute; bottom: 0; width: 100%; height: 35px; background: #0f172a; border-top: 4px solid #334155; }
+        .road-line { position: absolute; width: 100%; height: 4px; background: repeating-linear-gradient(90deg, #94a3b8 0, #94a3b8 40px, transparent 40px, transparent 80px); top: 50%; }
+        .bump-obstacle {
+            position: absolute; right: 25%; bottom: 35px; width: 80px; height: 25px;
+            background: linear-gradient(to top, #f59e0b, #fde047); border-radius: 40px 40px 0 0;
+            box-shadow: 0 0 20px rgba(245, 158, 11, 0.7); z-index: 5;
+        }
+        #simBusTope {
+            position: absolute; left: 5%; bottom: 35px; font-size: 6rem;
+            color: var(--unam-gold); filter: drop-shadow(0 10px 15px rgba(0,0,0,0.6));
+            transform-origin: bottom right; z-index: 10;
+        }
+
+        /* ----- SEÑALIZACIÓN INTERACTIVA ----- */
+        .sign-restrictive {
+            width: 110px; height: 110px; background: white; border: 18px solid var(--vial-red-bright);
+            border-radius: 50%; display: flex; align-items: center; justify-content: center;
+            color: var(--pure-black); font-weight: 900; font-size: 3rem; 
+            box-shadow: 0 15px 30px rgba(239, 68, 68, 0.6); transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275); cursor: pointer;
+        }
+        .sign-restrictive:hover { transform: scale(1.15) rotate(10deg); }
+
+        .sign-preventive {
+            width: 100px; height: 100px; background: var(--alert-yellow); border: 6px solid var(--pure-black);
+            transform: rotate(45deg); display: flex; align-items: center; justify-content: center;
+            box-shadow: 0 15px 30px rgba(245, 158, 11, 0.6); border-radius: 12px; transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275); cursor: pointer;
+        }
+        .sign-preventive:hover { transform: scale(1.15) rotate(55deg); }
+        .sign-preventive i { transform: rotate(-45deg); color: var(--pure-black); font-size: 3rem; }
+
+        /* ----- CEBRA INTERACTIVA ----- */
+        .zebra-crossing {
+            width: 100%; height: 90px; background: #222; border-radius: 15px;
+            display: flex; justify-content: space-evenly; align-items: center;
+            position: relative; overflow: hidden; cursor: pointer;
+            box-shadow: inset 0 0 30px black; border: 4px solid #444;
+        }
+        .zebra-stripe { width: 8%; height: 100%; background: white; }
+        .pedestrian-icon {
+            position: absolute; left: -15%; font-size: 50px; color: var(--safe-green-bright);
+            filter: drop-shadow(0 0 15px var(--safe-green-bright)); transition: left 2s linear; z-index: 5;
+        }
+        .zebra-crossing:hover .pedestrian-icon { left: 110%; }
+
+        /* ----- BOTONES Y EXAMEN ----- */
+        .youtube-btn {
+            background: linear-gradient(135deg, #ff0000, #cc0000); color: white; padding: 20px 40px;
+            border-radius: 2rem; font-weight: 900; text-transform: uppercase;
+            display: inline-flex; align-items: center; justify-content: center; gap: 15px;
+            transition: all 0.3s; box-shadow: 0 20px 40px rgba(255,0,0,0.6);
+            border: 4px solid rgba(255,255,255,0.5); font-size: 1.3rem;
+            text-decoration: none; text-shadow: 2px 2px 4px black; width: 100%;
+        }
+        .youtube-btn:hover { transform: scale(1.05); filter: brightness(1.2); }
+
+        .btn-interact {
+            padding: 16px 28px; border-radius: 1.5rem; font-weight: 900; 
+            text-transform: uppercase; color: var(--pure-white) !important;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.6); transition: all 0.3s; 
+            border: 3px solid rgba(255,255,255,0.6); font-size: 15px; cursor: pointer;
+            text-shadow: 2px 2px 4px black;
+        }
+        .btn-interact:hover { transform: translateY(-4px) scale(1.02); filter: brightness(1.2); }
+
+        .quiz-btn {
+            width: 100%; text-align: left; padding: 1.2rem 2rem;
+            border-radius: 1.5rem; border: 4px solid #e2e8f0;
+            font-weight: 900; font-size: 1.2rem; color: var(--unam-blue);
+            background: #ffffff; transition: all 0.2s; box-shadow: 0 8px 20px rgba(0,0,0,0.15);
+        }
+        @media (min-width: 768px) { .quiz-btn { font-size: 1.4rem; padding: 1.5rem 2.5rem; } }
+        .quiz-btn:hover { border-color: var(--unam-gold); transform: translateY(-3px); box-shadow: 0 12px 25px rgba(0,0,0,0.2); }
+        .quiz-btn:active { transform: scale(0.98); }
+
+        .feedback-box {
+            padding: 1.8rem; border-radius: 2rem; font-weight: 900; text-align: center;
+            text-shadow: 2px 2px 5px var(--pure-black); box-shadow: 0 20px 40px rgba(0,0,0,0.6);
+            margin-top: 1rem; width: 100%; color: var(--pure-white) !important; font-size: 1.3rem;
+        }
+        .feedback-correct { background-color: var(--safe-green-dark); border: 8px solid var(--safe-green-bright); }
+        .feedback-incorrect { background-color: var(--vial-red-dark); border: 8px solid var(--vial-red-bright); }
+
+        .text-shadow-strong { text-shadow: 3px 3px 10px var(--pure-black); }
+        .text-shadow-light { text-shadow: 1px 1px 3px rgba(255,255,255,0.8); }
+    </style>
+
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@800;900&family=Open+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            theme: { extend: { colors: { 'unam-blue': '#002456', 'unam-gold': '#E5A823', 'unam-dark': '#000a1a', } } }
+        }
+    </script>
+</head>
+<body class="bg-unam-dark antialiased overflow-hidden text-white font-body">
+
+    <!-- PANTALLA DE CARGA -->
+    <div id="loader">
+        <div class="loader-bus"><i class="fa-solid fa-bus-simple text-unam-gold"></i></div>
+        <p class="mt-6 font-black tracking-widest text-unam-gold uppercase text-base text-center px-4 text-shadow-strong">Cargando Infraestructura Vial...</p>
+    </div>
+
+    <div class="moving-lines"></div>
+
+    <!-- HEADER SUPERIOR (FIJO Y SEGURO) -->
+    <div class="fixed top-0 left-0 w-full z-[100] bg-unam-blue border-b-4 border-unam-gold shadow-[0_10px_30px_rgba(0,0,0,0.8)]">
+        <div class="px-8 py-3">
+            <div class="flex justify-between items-center mb-2">
+                <span class="text-xs md:text-sm font-black uppercase tracking-[0.2em] text-white">1.6 Infraestructura y Señalización</span>
+                <div class="flex items-center gap-4">
+                    <span class="hidden md:block text-[10px] font-black text-white italic animate-pulse bg-white/10 px-4 py-2 rounded-full border border-white/20 uppercase tracking-tighter shadow-inner">
+                        <i class="fa-solid fa-expand text-unam-gold mr-2"></i> Usar Pantalla Completa
+                    </span>
+                    <button onclick="toggleFullScreen()" class="bg-unam-gold text-unam-blue p-2.5 rounded-xl hover:bg-white transition-all shadow-xl active:scale-90">
+                        <i class="fa-solid fa-expand text-xl"></i>
+                    </button>
+                </div>
+            </div>
+            <div class="px-6 relative">
+                <div class="progress-road"><div id="busTracker"><i class="fa-solid fa-bus text-xl md:text-3xl"></i></div></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- NAVEGACIÓN LATERAL -->
+    <div class="fixed inset-y-0 left-0 right-0 flex justify-between items-center px-4 md:px-8 pointer-events-none z-[90]">
+        <button onclick="scrollPrev()" class="pointer-events-auto w-14 h-14 md:w-20 md:h-20 bg-unam-gold text-unam-blue rounded-full shadow-[0_10px_20px_rgba(0,0,0,0.6)] flex items-center justify-center text-xl md:text-2xl active:scale-90 transition-all border-4 border-unam-blue hover:bg-white"><i class="fa-solid fa-chevron-left"></i></button>
+        <button onclick="scrollNext()" class="pointer-events-auto w-14 h-14 md:w-20 md:h-20 bg-unam-gold text-unam-blue rounded-full shadow-[0_10px_20px_rgba(0,0,0,0.6)] flex items-center justify-center text-xl md:text-2xl active:scale-90 transition-all border-4 border-unam-blue hover:bg-white"><i class="fa-solid fa-chevron-right"></i></button>
+    </div>
+
+    <!-- TRACK DE DIAPOSITIVAS (CERO SCROLL) -->
+    <div id="sliderTrack" class="flex w-full h-full overflow-x-auto overflow-y-hidden snap-x snap-mandatory scroll-smooth hide-scrollbar relative z-10">
+        
+        <!-- 1: PORTADA -->
+        <section class="min-w-full h-full snap-center px-8 slide-container">
+            <div class="max-w-7xl w-full">
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 md:gap-12 items-center">
+                    <div class="text-center lg:text-left">
+                        <h1 class="text-5xl md:text-[6.5rem] font-black text-white leading-[0.9] uppercase mb-6 tracking-tighter text-shadow-strong">
+                            El Lenguaje <br><span class="text-unam-gold italic">de la Vía</span>
+                        </h1>
+                        <div class="bg-unam-blue/80 backdrop-blur-xl p-8 rounded-[3rem] border-l-[15px] border-unam-gold shadow-2xl inline-block">
+                            <p class="text-xl md:text-2xl font-bold text-white leading-tight text-shadow-strong">
+                                La infraestructura y las señales de CU no son sugerencias decorativas; son instrucciones físicas diseñadas meticulosamente para proteger la vida de nuestra comunidad.
+                            </p>
+                        </div>
+                    </div>
+                    <div class="hidden lg:flex justify-center items-center relative">
+                        <i class="fa-solid fa-traffic-light text-[18rem] text-unam-gold opacity-80 drop-shadow-[0_0_40px_rgba(229,168,35,0.4)]"></i>
+                        <i class="fa-solid fa-signs-post text-[12rem] text-white absolute -bottom-10 -right-10 opacity-50"></i>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 2: VIDEO PIRÁMIDE DE MOVILIDAD -->
+        <section class="min-w-full h-full snap-center bg-slate-200 px-8 slide-container">
+            <div class="max-w-5xl w-full flex flex-col items-center justify-center text-center">
+                <h2 class="text-4xl md:text-7xl font-black uppercase italic tracking-tighter text-unam-blue mb-4">El Diseño <span class="text-unam-gold">Humano</span></h2>
+                <p class="text-xl font-bold text-unam-blue mb-10">La jerarquía mundial de protección vial aplicada en Ciudad Universitaria.</p>
+                
+                <div class="bg-white p-10 md:p-14 rounded-[4rem] shadow-2xl border-t-[15px] border-red-600 w-full flex flex-col items-center">
+                    <i class="fa-brands fa-youtube text-[7rem] text-red-600 mb-6 drop-shadow-md animate-pulse"></i>
+                    <p class="text-2xl md:text-3xl font-black text-unam-blue mb-10 leading-tight">
+                        "El diseño de la vía prioriza a los más vulnerables, no a los más rápidos ni a los más pesados."
+                    </p>
+                    
+                    <!-- BOTÓN EXACTO SOLICITADO CON INSTRUCCIÓN CLARA -->
+                    <a href="https://youtube.com/watch?v=ra6iSq1bkrc&embeds_referring_euri=https%3A%2F%2Fhubblecontent.osi.office.net%2F&source_ve_path=MjM4NTE" target="_blank" class="youtube-btn">
+                        <i class="fa-solid fa-hand-pointer text-3xl animate-bounce"></i> HAZ CLIC AQUÍ PARA VER EL VIDEO OFICIAL
+                    </a>
+                </div>
+            </div>
+        </section>
+
+        <!-- 3: PIRÁMIDE INTERACTIVA PREMIUM (SIN RESUMEN) -->
+        <section class="min-w-full h-full snap-center bg-[#050505] px-8 slide-container">
+            <div class="max-w-7xl w-full flex flex-col justify-center h-full">
+                <div class="text-center mb-6">
+                    <h2 class="text-3xl md:text-6xl font-black uppercase italic text-white text-shadow-strong leading-none">Pirámide de <span class="text-safe-green-bright">Movilidad</span></h2>
+                    <!-- INSTRUCCIÓN CLARA Y ATRACTIVA -->
+                    <div class="inline-block bg-unam-gold text-unam-blue px-8 py-3 rounded-full font-black uppercase tracking-widest text-base mt-6 shadow-[0_0_20px_rgba(229,168,35,0.9)] animate-pulse border-2 border-white">
+                        <i class="fa-solid fa-hand-pointer mr-3 text-xl"></i> Haz clic en cada nivel para explorar
+                    </div>
+                </div>
+                
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center mt-4">
+                    <!-- Pirámide Invertida CSS 3D Modificada para que no se corte la base -->
+                    <div class="lg:col-span-5 pyramid-wrapper">
+                        <div class="pyr-layer layer-1" onclick="showPyrInfo('peaton')"><i class="fa-solid fa-person-walking mr-3 text-2xl"></i> 1. Peatones</div>
+                        <div class="pyr-layer layer-2" onclick="showPyrInfo('bici')"><i class="fa-solid fa-bicycle mr-3 text-2xl"></i> 2. Ciclistas</div>
+                        <div class="pyr-layer layer-3" onclick="showPyrInfo('bus')"><i class="fa-solid fa-bus mr-3 text-2xl"></i> 3. Transporte</div>
+                        <div class="pyr-layer layer-4" onclick="showPyrInfo('carga')"><i class="fa-solid fa-truck mr-3 text-2xl"></i> 4. Logística</div>
+                        <div class="pyr-layer layer-5 text-center" onclick="showPyrInfo('auto')">
+                            <i class="fa-solid fa-car text-xl mt-1"></i>
+                            <span class="text-sm font-black mt-1">5. Autos</span>
+                        </div>
+                    </div>
+                    
+                    <!-- Panel Lateral Alto Contraste (Azul sobre Blanco) -->
+                    <div class="lg:col-span-7 h-full flex items-center">
+                        <div class="pyr-info-panel w-full border-4 border-slate-200">
+                            <h3 id="pyrTitle" class="text-3xl md:text-4xl font-black uppercase mb-6 text-unam-blue leading-none border-b-4 border-unam-gold pb-4"><i class="fa-solid fa-circle-info text-unam-gold mr-3"></i>El Concepto</h3>
+                            <p id="pyrText" class="text-xl font-bold text-unam-blue leading-relaxed">
+                                La pirámide de movilidad urbana invierte la prioridad tradicional. En CU, el diseño y las normas protegen primero al ser humano más expuesto, dejando en último lugar a los vehículos motorizados particulares. Toca la pirámide a la izquierda para conocer los detalles íntegros de cada estrato según el manual.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 4: SEÑALES (INTERACTIVAS, SIN RESUMEN, ALTO CONTRASTE) -->
+        <section class="min-w-full h-full snap-center bg-slate-200 px-8 slide-container">
+            <div class="max-w-7xl w-full flex flex-col justify-center h-full">
+                <div class="text-center mb-8">
+                    <h2 class="text-4xl md:text-7xl font-black uppercase italic leading-none tracking-tighter text-unam-blue">Señales Verticales</h2>
+                    <p class="text-unam-blue font-black uppercase mt-3 tracking-widest text-base border-2 border-unam-blue inline-block px-6 py-2 rounded-full">Pasa el cursor o toca las señales para animarlas</p>
+                </div>
+                
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                    <!-- Restrictivas -->
+                    <div class="info-card-white border-vial-red-bright border-4 border-slate-300">
+                        <div class="flex items-center gap-8 mb-6">
+                            <div class="sign-restrictive shrink-0" title="Señal Restrictiva">40</div>
+                            <h3 class="font-black text-3xl md:text-4xl uppercase text-vial-red-bright leading-none">Restrictivas</h3>
+                        </div>
+                        <p class="text-lg font-bold text-unam-blue leading-relaxed">
+                            Fondo blanco con un anillo rojo. <strong>Indican prohibiciones o límites regulatorios absolutos.</strong> No son sugerencias, son reglas inflexibles. Ignorarlas constituye una infracción directa y grave al reglamento. Las más críticas en tu ruta son el <strong>ALTO TOTAL</strong>, <strong>CEDA EL PASO</strong> y los límites de velocidad de <strong>40 km/h</strong> en circuito o <strong>20 km/h</strong> en zonas escolares.
+                        </p>
+                    </div>
+
+                    <!-- Preventivas -->
+                    <div class="info-card-white border-alert-yellow border-4 border-slate-300">
+                        <div class="flex items-center gap-10 mb-6">
+                            <div class="sign-preventive shrink-0" title="Señal Preventiva"><i class="fa-solid fa-person-walking"></i></div>
+                            <h3 class="font-black text-3xl md:text-4xl uppercase text-alert-yellow text-shadow-light leading-none">Preventivas</h3>
+                        </div>
+                        <p class="text-lg font-bold text-unam-blue leading-relaxed">
+                            Forma de rombo, fondo amarillo y símbolos negros. <strong>Advierten sobre un peligro real o un cambio drástico en la geometría de la vía.</strong> Al observarlas, la acción técnica obligatoria del operador es <strong>soltar inmediatamente el acelerador, cubrir el pedal del freno</strong> y elevar la alerta visual (ej: escolares, topes, curvas peligrosas).
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 5: MARCAS Y CEBRAS (INTERACTIVA Y SIN RESUMEN) -->
+        <section class="min-w-full h-full snap-center bg-[#050505] px-8 slide-container">
+            <div class="max-w-7xl w-full flex flex-col justify-center h-full">
+                <h2 class="text-4xl md:text-7xl font-black mb-8 uppercase tracking-tighter text-center leading-none text-white text-shadow-strong">Marcas en el Pavimento</h2>
+                
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 items-stretch h-full">
+                    <!-- Carril Confinado (Fondo Blanco -> Letra Oscura) -->
+                    <div class="info-card-white border-unam-gold border-4 border-slate-300 flex flex-col justify-center">
+                        <div class="flex items-center gap-4 mb-6">
+                            <i class="fa-solid fa-road-spikes text-5xl text-unam-gold drop-shadow-md"></i>
+                            <h3 class="text-3xl font-black uppercase text-unam-blue">El Carril Confinado</h3>
+                        </div>
+                        <p class="text-lg font-bold text-unam-blue leading-relaxed">
+                            Las líneas amarillas continuas delimitan tu espacio. El Pumabús tiene prioridad indiscutible sobre este carril. Sin embargo, en CU, <strong>la exclusividad no exime la precaución</strong>. A pesar de ser exclusivo, será invadido constantemente por ciclistas o peatones, por lo que tu velocidad debe permitirte frenar dentro de tu propio carril sin salirte de él.
+                        </p>
+                    </div>
+
+                    <!-- La Cebra Peatonal INTERACTIVA (Fondo Blanco -> Letra Oscura) -->
+                    <div class="info-card-white border-safe-green-bright border-4 border-slate-300 flex flex-col justify-center">
+                        <h3 class="text-3xl font-black uppercase mb-6 text-safe-green-dark text-center">La Cebra Peatonal</h3>
+                        <!-- ANIMACIÓN CEBRA -->
+                        <div class="zebra-crossing mb-8" title="Pasa el mouse para animar el cruce">
+                            <div class="zebra-stripe"></div><div class="zebra-stripe"></div>
+                            <div class="zebra-stripe"></div><div class="zebra-stripe"></div>
+                            <div class="zebra-stripe"></div><div class="zebra-stripe"></div>
+                            <i class="fa-solid fa-person-walking pedestrian-icon"></i>
+                        </div>
+                        <p class="text-lg font-bold text-unam-blue leading-relaxed text-center">
+                            Es el "santuario" del peatón. Las rayas blancas indican una zona de cruce de preferencia absoluta. El reglamento dicta: <strong>si un peatón pone un pie en la cebra, o simplemente muestra intención clara de cruzar, el autobús debe hacer una detención total inmediata</strong>.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 6: REDUCTORES DE VELOCIDAD (LABORATORIO PREMIUM) -->
+        <section class="min-w-full h-full snap-center bg-slate-200 px-8 slide-container">
+            <div class="max-w-7xl w-full flex flex-col justify-center h-full">
+                <div class="flex items-center gap-6 mb-8 border-b-8 border-vial-red-bright pb-4">
+                    <i class="fa-solid fa-mound text-6xl text-vial-red-bright"></i>
+                    <h2 class="text-4xl md:text-7xl font-black uppercase italic tracking-tighter leading-none text-unam-blue">Topes y Reductores</h2>
+                </div>
+
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-10 items-center">
+                    <div class="space-y-6">
+                        <p class="text-xl font-bold text-unam-blue leading-relaxed">
+                            Los topes y cojines reductores son barreras físicas obligatorias diseñadas para proteger la vida humana obligándote a <strong>disminuir la velocidad a menos de 10 km/h</strong> en cruces críticos.
+                        </p>
+                        <!-- Cuadro de Alto Impacto -->
+                        <div class="bg-vial-red-dark p-8 rounded-[2rem] text-white shadow-2xl border-4 border-vial-red-bright">
+                            <h4 class="font-black uppercase text-xl mb-3 text-white"><i class="fa-solid fa-triangle-exclamation text-unam-gold mr-2"></i> La Física del Impacto:</h4>
+                            <p class="text-lg font-black italic leading-relaxed text-white text-shadow-strong">
+                                "Brincar un tope a exceso de velocidad con una unidad de 15 toneladas genera un impacto brutal. Daña la mecánica del autobús y sacude violentamente la cabina provocando el 'efecto látigo', el cual tira y lesiona gravemente a los pasajeros a bordo."
+                            </p>
+                        </div>
+                    </div>
+                    
+                    <!-- SIMULADOR DINÁMICO MEJORADO Y AMPLIADO -->
+                    <div class="bg-white p-8 rounded-[3rem] border-8 border-slate-300 shadow-2xl flex flex-col items-center justify-center">
+                        <h4 class="text-2xl font-black uppercase text-unam-blue mb-6">Simulador de Impacto (15 Ton)</h4>
+                        
+                        <div class="road-tope w-full mb-8">
+                            <div class="road-line"></div>
+                            <div class="road-sidewalk"></div>
+                            <div class="bump-obstacle"></div>
+                            <div id="simBusTope"><i class="fa-solid fa-bus"></i></div>
+                        </div>
+                        
+                        <div class="flex gap-4 w-full mb-4">
+                            <button onclick="testTope(40)" class="btn-interact bg-vial-red-bright flex-1 border-vial-red-dark text-sm md:text-base"><i class="fa-solid fa-forward-fast mr-2"></i>Test a 40 km/h</button>
+                            <button onclick="testTope(10)" class="btn-interact bg-safe-green-bright flex-1 border-safe-green-dark text-sm md:text-base"><i class="fa-solid fa-check mr-2"></i>Protocolo 10 km/h</button>
+                        </div>
+                        
+                        <!-- Feedback del simulador -->
+                        <div id="topeFeedback" class="p-4 bg-slate-100 border-4 border-slate-300 rounded-xl text-center w-full min-h-[90px] flex items-center justify-center transition-all">
+                            <span class="text-unam-blue font-black text-lg">Toca los botones para simular la física del vehículo sobre el reductor.</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 7: QUIZ FINAL (CERO SCROLL Y CONTRASTE BLINDADO) -->
+        <section class="min-w-full h-full snap-center bg-unam-gold px-6 slide-container">
+            <div class="max-w-5xl w-full flex flex-col justify-center h-full">
+                <!-- CONTENEDOR EXAMEN -->
+                <div id="quizContainer" class="bg-white rounded-[3rem] shadow-[0_30px_80px_rgba(0,0,0,0.6)] flex flex-col w-full overflow-hidden border-[12px] border-unam-blue relative">
+                    
+                    <div class="bg-unam-blue p-6 md:p-8 flex justify-between items-center text-white border-b-[10px] border-unam-gold shrink-0">
+                        <div class="flex items-center gap-4 font-black italic">
+                            <i class="fa-solid fa-clipboard-check text-unam-gold text-4xl md:text-5xl"></i>
+                            <span class="text-2xl md:text-4xl uppercase leading-none">Evaluación 1.6</span>
+                        </div>
+                        <div id="quizStepDots" class="flex gap-2 md:gap-3"></div>
+                    </div>
+                    
+                    <div id="questionWrapper" class="p-8 md:p-14 flex-grow flex flex-col justify-center items-center bg-slate-50 relative">
+                        <div id="questionText" class="text-3xl md:text-5xl font-black mb-10 leading-tight uppercase text-center text-unam-blue">Cargando...</div>
+                        
+                        <!-- OPCIONES -->
+                        <div id="optionsContainer" class="flex flex-col gap-5 w-full max-w-4xl"></div>
+                        
+                        <!-- RETROALIMENTACIÓN SIN SCROLL -->
+                        <div id="quizFeedback" class="feedback-box hidden"></div>
+                    </div>
+                </div>
+
+                <!-- PANTALLA RESULTADO CENTRALIZADA -->
+                <div id="quizResult" class="hidden flex-col items-center justify-center bg-unam-blue p-10 md:p-16 rounded-[4rem] border-[15px] border-white text-white shadow-[0_40px_80px_rgba(0,0,0,0.8)] w-[95%] max-w-3xl mx-auto absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 z-50">
+                    <div class="text-[6rem] md:text-[10rem] leading-none mb-6 text-unam-gold drop-shadow-lg">🏆</div>
+                    <h2 class="text-5xl md:text-8xl font-black mb-4 uppercase text-white leading-none text-shadow-strong">¡LISTO!</h2>
+                    <p id="resultScore" class="text-3xl md:text-5xl font-black mb-10 uppercase border-y-4 border-white/20 py-6 w-full text-center text-shadow-strong"></p>
+                    <div class="flex gap-6 w-full justify-center">
+                        <button onclick="restartQuiz()" class="flex-1 bg-white text-unam-blue py-5 rounded-2xl font-black text-2xl active:scale-95 shadow-xl uppercase border-b-[6px] border-gray-300">Repetir</button>
+                        <!-- SALIDA DIRECTA PANTALLA COMPLETA -->
+                        <button onclick="finalizarRecorrido()" class="flex-[1.5] bg-unam-gold text-unam-blue py-5 rounded-2xl font-black text-3xl active:scale-95 border-b-[8px] border-black/30 uppercase shadow-xl">TERMINAR <i class="fa-solid fa-power-off ml-3"></i></button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </div>
+
+    <script>
+        const track = document.getElementById('sliderTrack');
+        const busTracker = document.getElementById('busTracker');
+
+        // Lógica de arranque
+        const initApp = () => {
+            const loader = document.getElementById('loader');
+            if (loader) {
+                loader.style.opacity = '0';
+                setTimeout(() => loader.remove(), 500);
+            }
+            loadQ(0);
+        };
+
+        if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', initApp); } 
+        else { initApp(); }
+        setTimeout(() => { const loader = document.getElementById('loader'); if(loader) { loader.style.opacity = '0'; setTimeout(() => loader.remove(), 500); } }, 1500);
+
+        track.addEventListener('scroll', () => {
+            const scrollTotal = track.scrollWidth - track.clientWidth;
+            if(scrollTotal <= 0) return;
+            busTracker.style.left = (2 + (track.scrollLeft / scrollTotal) * 96) + '%';
+        });
+
+        function scrollNext() { track.scrollBy({ left: window.innerWidth, behavior: 'smooth' }); }
+        function scrollPrev() { track.scrollBy({ left: -window.innerWidth, behavior: 'smooth' }); }
+
+        function toggleFullScreen() {
+            if (!document.fullscreenElement) {
+                if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen();
+            } else {
+                if (document.exitFullscreen) document.exitFullscreen();
+            }
+        }
+
+        // Datos Pirámide Interactiva
+        const pyrData = {
+            'peaton': { t: "1. Peatones", d: "Prioridad máxima y absoluta. Toda la infraestructura del campus está diseñada primariamente para proteger su integridad física. Tienen preferencia inviolable en cebras y cruces." },
+            'bici': { t: "2. Ciclistas", d: "Segundo nivel de protección. Usuarios altamente vulnerables por carecer de carrocería. La norma exige rebasarlos dejando un margen mínimo y obligatorio de seguridad de 1.5 metros." },
+            'bus': { t: "3. Transporte Público", d: "El Pumabús se ubica en el centro de la pirámide por su capacidad de mover a miles de personas de forma eficiente, reduciendo el tráfico y la contaminación de CU." },
+            'carga': { t: "4. Logística y Carga", d: "Vehículos pesados de proveeduría y servicios necesarios para el funcionamiento operativo y de investigación de las facultades e institutos universitarios." },
+            'auto': { t: "5. Particulares (Auto/Moto)", d: "Ocupan el último eslabón de prioridad. Son los vehículos menos eficientes en ocupación de espacio y los que mayor riesgo y estrés vial generan en el ecosistema universitario." }
+        };
+
+        function showPyrInfo(level) {
+            document.getElementById('pyrTitle').innerHTML = `<i class="fa-solid fa-circle-check text-unam-gold mr-3"></i> ${pyrData[level].t}`;
+            document.getElementById('pyrText').innerHTML = pyrData[level].d;
+        }
+
+        // Simulador Físico de Tope Avanzado
+        function testTope(speed) {
+            const bus = document.getElementById('simBusTope');
+            const feedback = document.getElementById('topeFeedback');
+            
+            // Reiniciar Valores
+            bus.style.transition = 'none';
+            bus.style.left = '5%';
+            bus.style.transform = 'translateY(0) rotate(0deg)';
+            bus.style.color = 'var(--unam-gold)';
+            
+            // Iniciar movimiento
+            setTimeout(() => {
+                if(speed > 10) {
+                    bus.style.transition = 'all 0.6s ease-in';
+                    bus.style.left = '65%'; // Llega rápido al tope
+                    
+                    setTimeout(() => {
+                        // Impacto Brutal
+                        bus.style.transition = 'all 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275)';
+                        bus.style.transform = 'translateY(-65px) rotate(-18deg)';
+                        bus.style.color = 'var(--vial-red-bright)';
+                        feedback.innerHTML = "<span class='text-red-700 font-black uppercase text-xl'>¡Falta Grave!</span><br><span class='text-gray-900 font-bold'>Efecto látigo activado. Daño estructural y pasajeros lesionados gravemente.</span>";
+                        feedback.className = "p-4 bg-red-100 border-4 border-red-500 rounded-xl text-center shadow-lg w-full flex items-center justify-center min-h-[90px]";
+                        
+                        // Caída
+                        setTimeout(() => {
+                            bus.style.transition = 'all 0.4s ease-in';
+                            bus.style.transform = 'translateY(0) rotate(0deg)';
+                            bus.style.left = '85%';
+                        }, 250);
+                    }, 600);
+                } else {
+                    bus.style.transition = 'all 2s linear';
+                    bus.style.left = '65%'; // Llega lento
+                    
+                    setTimeout(() => {
+                        // Paso suave
+                        bus.style.transition = 'all 0.6s ease-in-out';
+                        bus.style.transform = 'translateY(-15px) rotate(-3deg)';
+                        bus.style.color = 'var(--safe-green-bright)';
+                        feedback.innerHTML = "<span class='text-green-700 font-black uppercase text-xl'>¡Protocolo Correcto!</span><br><span class='text-gray-900 font-bold'>El autobús rodó suavemente. Pasajeros e integridad de la unidad seguros.</span>";
+                        feedback.className = "p-4 bg-green-100 border-4 border-green-500 rounded-xl text-center shadow-lg w-full flex items-center justify-center min-h-[90px]";
+                        
+                        setTimeout(() => {
+                            bus.style.transform = 'translateY(0) rotate(0deg)';
+                            bus.style.transition = 'all 1s linear';
+                            bus.style.left = '85%';
+                        }, 600);
+                    }, 2000);
+                }
+            }, 50);
+        }
+
+        // Examen Técnico (Cero Scroll)
+        const quizData = [
+            { q: "¿Qué indican las señales con fondo blanco y anillo rojo?", o: ["Sugerencias viales", "Límites o prohibiciones absolutas", "Zonas de obra"], a: 1, f: "Correcto. Son RESTRICTIVAS y acatarlas es obligatorio." },
+            { q: "¿Acción obligatoria ante una señal preventiva (rombo amarillo)?", o: ["Acelerar para pasar", "Soltar el acelerador y cubrir el freno", "Pitar"], a: 1, f: "Exacto. Debes prepararte técnicamente para frenar ante el peligro." },
+            { q: "¿El carril confinado del Pumabús garantiza que no habrá peatones?", o: ["No, es frecuente la invasión", "Sí, es uso exclusivo", "Solo de noche hay peatones"], a: 0, f: "La exclusividad no te exime de mantener extrema precaución visual." },
+            { q: "¿Regla estricta al acercarse a una cebra peatonal?", o: ["Pitar para advertir", "Alto Total si alguien muestra intención de cruzar", "Frenar levemente"], a: 1, f: "Correcto. La cebra es el santuario del peatón; preferencia absoluta." },
+            { q: "¿Propósito real de un reductor de velocidad (tope)?", o: ["Dañar la suspensión", "Obligar a bajar velocidad a menos de 10 km/h", "Adornar la vía"], a: 1, f: "Correcto. Son barreras físicas para proteger la vida humana." },
+            { q: "¿Cuándo debes volver a acelerar al pasar un tope?", o: ["Antes de llegar a él", "Al pasar llantas delanteras", "Hasta que el eje trasero lo supere"], a: 2, f: "Crucial. Evita daños mecánicos y sacudidas violentas a los pasajeros." }
+        ];
+
+        let currentQ = 0, score = 0;
+
+        function loadQ(idx) {
+            currentQ = idx; const q = quizData[idx];
+            document.getElementById('questionText').innerText = q.q;
+            document.getElementById('quizFeedback').classList.add('hidden');
+            const container = document.getElementById('optionsContainer');
+            container.innerHTML = '';
+            
+            q.o.forEach((opt, i) => {
+                const b = document.createElement('button');
+                b.className = "quiz-btn"; // Letra Azul y Fondo Blanco
+                b.innerText = opt;
+                b.onclick = () => {
+                    // Ocultar botones NO seleccionados para liberar espacio y EVITAR SCROLL
+                    document.querySelectorAll('#optionsContainer button').forEach(btn => { 
+                        btn.disabled = true; 
+                        if (btn !== b) btn.style.display = 'none'; 
+                    });
+                    
+                    const fb = document.getElementById('quizFeedback');
+                    fb.classList.remove('hidden');
+                    
+                    if (i === q.a) {
+                        score++; b.style.borderColor = "var(--safe-green-bright)"; b.style.color = "var(--safe-green-dark)";
+                        fb.innerHTML = `<i class='fa-solid fa-circle-check block text-6xl mb-4 text-white drop-shadow-md'></i> ¡CORRECTO!<br><span class='text-2xl mt-2 block'>${q.f}</span>`;
+                        fb.className = "feedback-box feedback-correct animate-bounce";
+                    } else {
+                        b.style.borderColor = "var(--vial-red-bright)"; b.style.color = "var(--vial-red-dark)";
+                        fb.innerHTML = `<i class='fa-solid fa-circle-xmark block text-6xl mb-4 text-white drop-shadow-md'></i> INCORRECTO<br><span class='text-2xl mt-2 block'>${q.f}</span>`;
+                        fb.className = "feedback-box feedback-incorrect";
+                    }
+                    setTimeout(() => { if (currentQ < quizData.length - 1) loadQ(currentQ + 1); else finish(); }, 4000);
+                };
+                container.appendChild(b);
+            });
+            
+            const dots = document.getElementById('quizStepDots');
+            dots.innerHTML = ''; quizData.forEach((_, i) => {
+                const d = document.createElement('div');
+                d.className = i === idx ? "w-10 h-3 md:h-4 rounded-full bg-unam-gold shadow-md" : "w-3 md:w-4 h-3 md:h-4 rounded-full bg-white/40";
+                dots.appendChild(d);
+            });
+        }
+
+        function finish() { 
+            document.getElementById('quizContainer').style.opacity = '0.05'; 
+            const resEl = document.getElementById('quizResult');
+            resEl.classList.remove('hidden'); 
+            resEl.style.display = 'flex'; 
+            document.getElementById('resultScore').innerText = `PUNTAJE: ${score} / ${quizData.length}`; 
+        }
+        
+        function restartQuiz() { 
+            score = 0; 
+            document.getElementById('quizContainer').style.opacity = '1';
+            document.getElementById('quizResult').classList.add('hidden'); 
+            document.getElementById('quizResult').style.display = 'none';
+            loadQ(0); 
+        }
+        
+        function finalizarRecorrido() { 
+            // CIERRE DIRECTO DE PANTALLA COMPLETA
+            if (document.fullscreenElement) {
+                document.exitFullscreen().catch(err => { console.log(err.message); });
+            }
+            const res = document.getElementById('resultScore');
+            res.innerHTML = "MÓDULO COMPLETADO<br><span class='text-unam-gold text-2xl md:text-4xl mt-6 block'>¡Infraestructura Asimilada!</span>";
+        }
+    </script>
+</body>
+</html>
